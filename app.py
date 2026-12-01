@@ -517,8 +517,7 @@ elif st.session_state.stage == "survey":
 
     st.subheader("2. Background Questions")
     mother_tongue = st.text_input("Mother tongue:", value="Hindi")
-    english_comfort = st.slider(
-        "Comfort reading and working in English (1 = Low, 7 = Native/Fluent):", 1, 7, 6
+
     )
     ai_freq = st.selectbox(
         "How often do you use AI tools (like ChatGPT, Gemini, Claude)?",
