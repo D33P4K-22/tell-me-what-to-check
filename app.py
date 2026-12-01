@@ -515,10 +515,8 @@ elif st.session_state.stage == "survey":
         4,
     )
 
-    st.subheader("2. Background Questions")
+   st.subheader("2. Background Questions")
     mother_tongue = st.text_input("Mother tongue:", value="Hindi")
-
-    )
     ai_freq = st.selectbox(
         "How often do you use AI tools (like ChatGPT, Gemini, Claude)?",
         ["Daily", "Several times a week", "Weekly", "Monthly or less", "Never"],
@@ -542,18 +540,6 @@ elif st.session_state.stage == "survey":
             "rating_caveat_annoying_to_useful": rating_caveat,
             "trust_overall": trust_overall,
             "mother_tongue": mother_tongue.strip(),
-            "english_comfort": english_comfort,
             "ai_use_frequency": ai_freq,
             "rq3": rq3_ratings,
         }
-
-        log_row_to_google_sheet(
-            {
-                "participant_id": st.session_state.participant_id,
-                "record_type": "survey",
-                "survey_summary": json.dumps(survey_payload),
-            }
-        )
-
-        st.session_state.stage = "done"
-        st.rerun()
