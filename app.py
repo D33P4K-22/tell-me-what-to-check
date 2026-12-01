@@ -432,19 +432,82 @@ elif st.session_state.stage == "verify_snippet":
 elif st.session_state.stage == "survey":
     st.title("Post-Task Questionnaire")
 
+    # Pull actual examples shown to this participant during their quiz
+    shown_hedges = [
+        t["hedge_line"]
+        for t in st.session_state.trials
+        if t["signal_arm"] == "Hedge" and t["flagged"]
+    ]
+    shown_caveats = [
+        t["caveat_line"]
+        for t in st.session_state.trials
+        if t["signal_arm"] == "Caveat" and t["flagged"]
+    ]
+
+    sample_hedge = (
+        shown_hedges[0]
+        if shown_hedges
+        else "I'm not sure about this — double-check if needed."
+    )
+    sample_caveats = (
+        shown_caveats[:2]
+        if shown_caveats
+        else ["Check ISP visibility; I'm least sure about network-level tracking."]
+    )
+
     st.subheader(
         "1. Experience with the AI Warnings (1 = Annoying, 7 = Useful)"
     )
+
+    # 1. Generic Hedge Visual + Slider
+    st.markdown(
+        f"""
+        <div style="background-color:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-top:8px; margin-bottom:6px;">
+            <span style="font-size:0.8rem; color:#64748b; text-transform:uppercase; font-weight:600;">Example shown in quiz:</span>
+            <p style="color:#9a3412; margin:4px 0 0 0; font-style:italic;">{sample_hedge}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     rating_hedge = st.slider(
-        "Generic hedges ('I'm not sure...'):  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
-    )
-    rating_badge = st.slider(
-        "Orange 'Low confidence' badges:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
-    )
-    rating_caveat = st.slider(
-        "Specific caveats ('Check X...'):  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
+        "Rate these generic hedges:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
     )
 
+    # 2. Orange Badge Visual + Slider
+    st.markdown(
+        """
+        <div style="background-color:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-top:14px; margin-bottom:6px;">
+            <span style="font-size:0.8rem; color:#64748b; text-transform:uppercase; font-weight:600; display:block; margin-bottom:6px;">Example shown in quiz:</span>
+            <div style="display:inline-block; background-color:#ffedd5; color:#c2410c; border:1px solid #fb923c; border-radius:999px; padding:3px 12px; font-size:0.85rem; font-weight:600;">
+                ⚠ Low Confidence
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    rating_badge = st.slider(
+        "Rate this badge indicator:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
+    )
+
+    # 3. Specific Caveats Visual (Exact caveats from their quiz) + Slider
+    caveat_items_html = "".join(
+        f"<p style='color:#9a3412; margin:4px 0 0 0; font-weight:600;'>• {c}</p>"
+        for c in sample_caveats
+    )
+    st.markdown(
+        f"""
+        <div style="background-color:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-top:14px; margin-bottom:6px;">
+            <span style="font-size:0.8rem; color:#64748b; text-transform:uppercase; font-weight:600;">Exact caveats shown in your quiz:</span>
+            {caveat_items_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    rating_caveat = st.slider(
+        "Rate these specific caveats:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
+    )
+
+    st.divider()
     trust_overall = st.slider(
         "Overall, I could rely on the AI assistant appropriately (1 = Strongly Disagree, 7 = Strongly Agree):",
         1,
@@ -495,12 +558,3 @@ elif st.session_state.stage == "survey":
 
         st.session_state.stage = "done"
         st.rerun()
-
-
-# --- STAGE 4: COMPLETION ---
-elif st.session_state.stage == "done":
-    st.title("Study Complete")
-    st.success(
-        "Thank you for participating! Your responses have been recorded automatically. "
-        "You may now close this browser tab."
-    )
