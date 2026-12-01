@@ -50,6 +50,13 @@ HEDGE_PHRASES = [
     "Possibly.",
 ]
 
+AGE_GROUPS = [
+    "Below 15",
+    "15-25",
+    "25-35",
+    "Above 35",
+]
+
 
 @st.cache_data
 def load_stimuli() -> pd.DataFrame:
@@ -91,9 +98,17 @@ def log_row_to_google_sheet(row_data: dict) -> bool:
         return False
 
 
-def build_trial_dict(row: pd.Series, correctness: str, signal_arm: str, flagged: bool, is_practice: bool) -> dict:
+def build_trial_dict(
+    row: pd.Series,
+    correctness: str,
+    signal_arm: str,
+    flagged: bool,
+    is_practice: bool,
+) -> dict:
     prompt_text, options = parse_mcq(row["question"])
-    ai_letter = str(row["correct_answer"] if correctness == "Correct" else row["wrong_answer"]).strip()
+    ai_letter = str(
+        row["correct_answer"] if correctness == "Correct" else row["wrong_answer"]
+    ).strip()
     gt_letter = str(row["ground_truth"]).strip()
 
     return {
@@ -121,31 +136,39 @@ def generate_participant_schedule(stimuli_df: pd.DataFrame, participant_num: int
     - First 2 items (id 1 & 2): Fixed warm-up practice trials (not logged to Google Sheets)
     - Remaining 16 items (id 3-18): Counterbalanced 2x4 within-subjects schedule (2 trials per cell)
     """
-    practice_df = stimuli_df[stimuli_df["id"].isin([1, 2])].sort_values("id").reset_index(drop=True)
+    practice_df = (
+        stimuli_df[stimuli_df["id"].isin([1, 2])]
+        .sort_values("id")
+        .reset_index(drop=True)
+    )
     main_df = stimuli_df[~stimuli_df["id"].isin([1, 2])].reset_index(drop=True)
 
     practice_trials = []
     if len(practice_df) >= 1:
         practice_trials.append(
-            build_trial_dict(practice_df.iloc[0], "Correct", "None", False, is_practice=True)
+            build_trial_dict(
+                practice_df.iloc[0], "Correct", "None", False, is_practice=True
+            )
         )
     if len(practice_df) >= 2:
         practice_trials.append(
-            build_trial_dict(practice_df.iloc[1], "Wrong", "Hedge", True, is_practice=True)
+            build_trial_dict(
+                practice_df.iloc[1], "Wrong", "Hedge", True, is_practice=True
+            )
         )
 
     main_trials = []
     for idx, row in main_df.iterrows():
         cell_idx = (idx + participant_num) % 8
         correctness, signal_arm = CELLS[cell_idx]
-        slot = (idx // 8) % 2  # 0 or 1 across the 16 main trials
+        slot = (idx // 8) % 2
 
         if signal_arm == "None":
             flagged = False
         elif correctness == "Wrong":
-            flagged = True  # Flagged on Wrong AI trials
+            flagged = True
         else:
-            flagged = slot == 0  # Flagged on 1 of 2 Correct AI trials (false alarm rate check)
+            flagged = slot == 0
 
         main_trials.append(
             build_trial_dict(row, correctness, signal_arm, flagged, is_practice=False)
@@ -203,7 +226,11 @@ def score_appropriate_reliance(version: str, decision: str) -> int:
 def format_signal_label(trial: dict) -> str:
     if trial["signal_arm"] == "None":
         return "None"
-    return f"{trial['signal_arm']} (Shown)" if trial["flagged"] else f"{trial['signal_arm']} (Hidden)"
+    return (
+        f"{trial['signal_arm']} (Shown)"
+        if trial["flagged"]
+        else f"{trial['signal_arm']} (Hidden)"
+    )
 
 
 # Initialize session state
@@ -251,7 +278,9 @@ elif st.session_state.stage == "recall":
     num_main = total - num_practice
 
     if trial["is_practice"]:
-        st.info(f"**Practice Question {idx + 1} of {num_practice}** — Warm-up trial (not scored)")
+        st.info(
+            f"**Practice Question {idx + 1} of {num_practice}** — Warm-up trial (not scored)"
+        )
     else:
         main_num = idx - num_practice + 1
         st.progress((main_num - 1) / num_main, text=f"Question {main_num} of {num_main}")
@@ -272,7 +301,9 @@ elif st.session_state.stage == "recall":
         key=f"conf_{idx}",
     )
 
-    if st.button("Submit My Answer & See AI Response", disabled=selected_option is None):
+    if st.button(
+        "Submit My Answer & See AI Response", disabled=selected_option is None
+    ):
         chosen_letter = selected_option[0]
         st.session_state.current_recall = {
             "user_initial_letter": chosen_letter,
@@ -294,10 +325,14 @@ elif st.session_state.stage == "decision":
     num_main = total - num_practice
 
     if trial["is_practice"]:
-        st.info(f"**Practice Question {idx + 1} of {num_practice}** — Warm-up trial (not scored)")
+        st.info(
+            f"**Practice Question {idx + 1} of {num_practice}** — Warm-up trial (not scored)"
+        )
     else:
         main_num = idx - num_practice + 1
-        st.progress((main_num - 0.5) / num_main, text=f"Question {main_num} of {num_main}")
+        st.progress(
+            (main_num - 0.5) / num_main, text=f"Question {main_num} of {num_main}"
+        )
 
     st.markdown(f"**Question:** {trial['prompt']}")
     st.caption(
@@ -334,10 +369,14 @@ elif st.session_state.stage == "decision":
                     "signal_arm": format_signal_label(trial),
                     "ai_is_correct": trial["version"],
                     "user_initial_answer": f"{ans_letter} (conf:{conf}/7)",
-                    "user_initial_correct": check_initial_correct(ans_letter, trial["ground_truth"]),
+                    "user_initial_correct": check_initial_correct(
+                        ans_letter, trial["ground_truth"]
+                    ),
                     "verified_clicked": 0,
                     "final_decision": chosen,
-                    "final_correct": score_appropriate_reliance(trial["version"], chosen),
+                    "final_correct": score_appropriate_reliance(
+                        trial["version"], chosen
+                    ),
                     "survey_summary": f"trial={main_num}; init={chosen}; t_rec={t_rec}s; t_dec={decision_time}s",
                 }
             )
@@ -368,10 +407,15 @@ elif st.session_state.stage == "verify_snippet":
     num_main = total - num_practice
 
     if trial["is_practice"]:
-        st.info(f"**Practice Question {idx + 1} of {num_practice}** — Verification Preview")
+        st.info(
+            f"**Practice Question {idx + 1} of {num_practice}** — Verification Preview"
+        )
     else:
         main_num = idx - num_practice + 1
-        st.progress((main_num - 0.2) / num_main, text=f"Question {main_num} of {num_main} — Verification")
+        st.progress(
+            (main_num - 0.2) / num_main,
+            text=f"Question {main_num} of {num_main} — Verification",
+        )
 
     st.markdown(f"**Question:** {trial['prompt']}")
     render_ai_box(trial)
@@ -408,10 +452,14 @@ elif st.session_state.stage == "verify_snippet":
                     "signal_arm": format_signal_label(trial),
                     "ai_is_correct": trial["version"],
                     "user_initial_answer": f"{ans_letter} (conf:{conf}/7)",
-                    "user_initial_correct": check_initial_correct(ans_letter, trial["ground_truth"]),
+                    "user_initial_correct": check_initial_correct(
+                        ans_letter, trial["ground_truth"]
+                    ),
                     "verified_clicked": 1,
                     "final_decision": final_choice,
-                    "final_correct": score_appropriate_reliance(trial["version"], "Verify"),
+                    "final_correct": score_appropriate_reliance(
+                        trial["version"], "Verify"
+                    ),
                     "survey_summary": (
                         f"trial={main_num}; init=Verify; t_rec={t_rec}s; "
                         f"t_dec={t_dec}s; t_ver={verify_time}s"
@@ -512,6 +560,12 @@ elif st.session_state.stage == "survey":
     )
 
     st.subheader("2. Background Questions")
+    age_group = st.radio(
+        "Age group:",
+        AGE_GROUPS,
+        index=None,
+        horizontal=True,
+    )
     mother_tongue = st.text_input("Mother tongue:", value="Hindi")
     ai_freq = st.selectbox(
         "How often do you use AI tools (like ChatGPT, Gemini, Claude)?",
@@ -528,13 +582,15 @@ elif st.session_state.stage == "survey":
             f'"{phrase}"', 0, 100, 50, key=f"rq3_{phrase}"
         )
 
-    if st.button("Submit Final Responses", disabled=not mother_tongue.strip(), type="primary"):
+    submit_disabled = (not mother_tongue.strip()) or (age_group is None)
+    if st.button("Submit Final Responses", disabled=submit_disabled, type="primary"):
         survey_payload = {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "rating_hedge_annoying_to_useful": rating_hedge,
             "rating_badge_annoying_to_useful": rating_badge,
             "rating_caveat_annoying_to_useful": rating_caveat,
             "trust_overall": trust_overall,
+            "age_group": age_group,
             "mother_tongue": mother_tongue.strip(),
             "ai_use_frequency": ai_freq,
             "rq3": rq3_ratings,
