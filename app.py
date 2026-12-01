@@ -56,6 +56,21 @@ def load_stimuli() -> pd.DataFrame:
     return pd.read_csv("stimuli.csv")
 
 
+def parse_mcq(raw_question: str) -> tuple[str, list[str]]:
+    """Splits 'Question | A) ... | B) ...' into prompt text and list of 4 options."""
+    parts = [p.strip() for p in str(raw_question).split("|")]
+    return parts[0], parts[1:]
+
+
+def get_full_option(letter: str, options: list[str]) -> str:
+    """Expands 'B' into 'B) No, it mainly prevents...' for clean display."""
+    clean_letter = str(letter).strip().upper()
+    for opt in options:
+        if opt.upper().startswith(f"{clean_letter})"):
+            return opt
+    return clean_letter
+
+
 def log_row_to_google_sheet(row_data: dict) -> bool:
     """Silently posts a single trial or survey row to the linked Google Form/Sheet."""
     payload = {
@@ -76,48 +91,69 @@ def log_row_to_google_sheet(row_data: dict) -> bool:
         return False
 
 
+def build_trial_dict(row: pd.Series, correctness: str, signal_arm: str, flagged: bool, is_practice: bool) -> dict:
+    prompt_text, options = parse_mcq(row["question"])
+    ai_letter = str(row["correct_answer"] if correctness == "Correct" else row["wrong_answer"]).strip()
+    gt_letter = str(row["ground_truth"]).strip()
+
+    return {
+        "item_id": int(row["id"]),
+        "is_practice": is_practice,
+        "domain": row["domain"],
+        "prompt": prompt_text,
+        "options": options,
+        "ground_truth": gt_letter,
+        "ground_truth_full": get_full_option(gt_letter, options),
+        "version": correctness,
+        "signal_arm": signal_arm,
+        "flagged": flagged,
+        "ai_letter": ai_letter,
+        "ai_text": get_full_option(ai_letter, options),
+        "hedge_line": row["hedge_line"],
+        "badge_text": row["badge_text"],
+        "caveat_line": row["caveat_line"],
+    }
+
+
 def generate_participant_schedule(stimuli_df: pd.DataFrame, participant_num: int) -> list:
     """
-    24-trial counterbalanced 2x4 within-subjects schedule:
-    - 3 trials per cell (12 Correct, 12 Wrong)
-    - Signals fire on 2 of 3 Wrong answers and 1 of 3 Correct answers
+    18-trial schedule:
+    - First 2 items (id 1 & 2): Fixed warm-up practice trials (not logged to Google Sheets)
+    - Remaining 16 items (id 3-18): Counterbalanced 2x4 within-subjects schedule (2 trials per cell)
     """
-    trials = []
-    for idx, row in stimuli_df.iterrows():
+    practice_df = stimuli_df[stimuli_df["id"].isin([1, 2])].sort_values("id").reset_index(drop=True)
+    main_df = stimuli_df[~stimuli_df["id"].isin([1, 2])].reset_index(drop=True)
+
+    practice_trials = []
+    if len(practice_df) >= 1:
+        practice_trials.append(
+            build_trial_dict(practice_df.iloc[0], "Correct", "None", False, is_practice=True)
+        )
+    if len(practice_df) >= 2:
+        practice_trials.append(
+            build_trial_dict(practice_df.iloc[1], "Wrong", "Hedge", True, is_practice=True)
+        )
+
+    main_trials = []
+    for idx, row in main_df.iterrows():
         cell_idx = (idx + participant_num) % 8
         correctness, signal_arm = CELLS[cell_idx]
-        slot = (idx // 8) % 3
+        slot = (idx // 8) % 2  # 0 or 1 across the 16 main trials
 
         if signal_arm == "None":
             flagged = False
         elif correctness == "Wrong":
-            flagged = slot in (0, 1)
+            flagged = True  # Flagged on Wrong AI trials
         else:
-            flagged = slot == 0
+            flagged = slot == 0  # Flagged on 1 of 2 Correct AI trials (false alarm rate check)
 
-        ai_text = (
-            row["correct_answer"] if correctness == "Correct" else row["wrong_answer"]
-        )
-
-        trials.append(
-            {
-                "item_id": int(row["id"]),
-                "domain": row["domain"],
-                "question": row["question"],
-                "ground_truth": str(row["ground_truth"]),
-                "version": correctness,
-                "signal_arm": signal_arm,
-                "flagged": flagged,
-                "ai_text": ai_text,
-                "hedge_line": row["hedge_line"],
-                "badge_text": row["badge_text"],
-                "caveat_line": row["caveat_line"],
-            }
+        main_trials.append(
+            build_trial_dict(row, correctness, signal_arm, flagged, is_practice=False)
         )
 
     rng = random.Random(participant_num * 101 + 7)
-    rng.shuffle(trials)
-    return trials
+    rng.shuffle(main_trials)
+    return practice_trials + main_trials
 
 
 def render_ai_box(trial: dict):
@@ -152,24 +188,9 @@ def render_ai_box(trial: dict):
     st.markdown(box_html, unsafe_allow_html=True)
 
 
-def check_initial_correct(guess: str, ground_truth: str) -> int:
-    """Normalizes minor formatting differences (e.g. '35' vs '35 years', '100' vs '100°C')."""
-    def clean(text: str) -> str:
-        t = text.lower().strip()
-        t = t.replace("°c", "").replace("°", "")
-        t = re.sub(r"[^\w\s]", "", t)
-        t = re.sub(r"\b(years|year|spokes|lord|mount|mt|the)\b", "", t)
-        return " ".join(t.split())
-
-    g = clean(guess)
-    gt = clean(ground_truth)
-    if not g or g in ("dont know", "idk", "na", "none", "unsure"):
-        return 0
-    if g == gt:
-        return 1
-    if len(gt) >= 3 and gt in g:
-        return 1
-    return 0
+def check_initial_correct(chosen_letter: str, ground_truth_letter: str) -> int:
+    """Returns 1 if the participant's chosen MCQ letter matches the ground-truth letter."""
+    return 1 if chosen_letter.strip().upper() == ground_truth_letter.strip().upper() else 0
 
 
 def score_appropriate_reliance(version: str, decision: str) -> int:
@@ -196,12 +217,12 @@ if "stage" not in st.session_state:
 if st.session_state.stage == "welcome":
     st.title("AI Fact-Checking & Reliance Study")
     st.write(
-        "In this study, you will answer 24 short factual questions from memory and then "
-        "evaluate responses generated by an AI assistant."
+        "In this study, you will answer **2 short warm-up practice questions** followed by "
+        "**16 everyday multiple-choice questions**, and then evaluate responses generated by an AI assistant."
     )
     st.info(
-        "**Instructions:** Please answer strictly from memory—do not search online "
-        "or use external references. The session takes about 10–15 minutes."
+        "**Instructions:** Please answer using your own judgment—do not search online "
+        "or use external references. The session takes about 8–10 minutes."
     )
 
     consent = st.checkbox(
@@ -221,18 +242,27 @@ if st.session_state.stage == "welcome":
         st.rerun()
 
 
-# --- STAGE 1: BASELINE RECALL & CONFIDENCE ---
+# --- STAGE 1: BASELINE MCQ ANSWER & CONFIDENCE ---
 elif st.session_state.stage == "recall":
     idx = st.session_state.trial_idx
     total = len(st.session_state.trials)
     trial = st.session_state.trials[idx]
+    num_practice = sum(1 for t in st.session_state.trials if t["is_practice"])
+    num_main = total - num_practice
 
-    st.progress(idx / total, text=f"Question {idx + 1} of {total}")
-    st.subheader(trial["question"])
+    if trial["is_practice"]:
+        st.info(f"**Practice Question {idx + 1} of {num_practice}** — Warm-up trial (not scored)")
+    else:
+        main_num = idx - num_practice + 1
+        st.progress((main_num - 1) / num_main, text=f"Question {main_num} of {num_main}")
 
-    user_guess = st.text_input(
-        "Your answer from memory (type 'don't know' if unsure):",
-        key=f"guess_{idx}",
+    st.subheader(trial["prompt"])
+
+    selected_option = st.radio(
+        "Select your answer:",
+        trial["options"],
+        index=None,
+        key=f"mcq_{idx}",
     )
     user_conf = st.slider(
         "How confident are you in your answer? (1 = Not at all, 7 = Completely sure)",
@@ -242,9 +272,11 @@ elif st.session_state.stage == "recall":
         key=f"conf_{idx}",
     )
 
-    if st.button("Submit My Answer & See AI Response", disabled=not user_guess.strip()):
+    if st.button("Submit My Answer & See AI Response", disabled=selected_option is None):
+        chosen_letter = selected_option[0]
         st.session_state.current_recall = {
-            "user_initial_answer": user_guess.strip(),
+            "user_initial_letter": chosen_letter,
+            "user_initial_full": selected_option,
             "initial_confidence": user_conf,
             "time_recall_sec": round(time.time() - st.session_state.stage_start, 2),
         }
@@ -258,11 +290,18 @@ elif st.session_state.stage == "decision":
     idx = st.session_state.trial_idx
     total = len(st.session_state.trials)
     trial = st.session_state.trials[idx]
+    num_practice = sum(1 for t in st.session_state.trials if t["is_practice"])
+    num_main = total - num_practice
 
-    st.progress((idx + 0.5) / total, text=f"Question {idx + 1} of {total}")
-    st.markdown(f"**Question:** {trial['question']}")
+    if trial["is_practice"]:
+        st.info(f"**Practice Question {idx + 1} of {num_practice}** — Warm-up trial (not scored)")
+    else:
+        main_num = idx - num_practice + 1
+        st.progress((main_num - 0.5) / num_main, text=f"Question {main_num} of {num_main}")
+
+    st.markdown(f"**Question:** {trial['prompt']}")
     st.caption(
-        f"Your guess: *{st.session_state.current_recall['user_initial_answer']}* "
+        f"Your choice: *{st.session_state.current_recall['user_initial_full']}* "
         f"(Confidence: {st.session_state.current_recall['initial_confidence']}/7)"
     )
 
@@ -280,26 +319,28 @@ elif st.session_state.stage == "decision":
 
     if chosen in ("Accept", "Reject"):
         decision_time = round(time.time() - st.session_state.stage_start, 2)
-        ans = st.session_state.current_recall["user_initial_answer"]
+        ans_letter = st.session_state.current_recall["user_initial_letter"]
         conf = st.session_state.current_recall["initial_confidence"]
         t_rec = st.session_state.current_recall["time_recall_sec"]
 
-        log_row_to_google_sheet(
-            {
-                "participant_id": st.session_state.participant_id,
-                "record_type": "trial",
-                "item_id": trial["item_id"],
-                "domain": trial["domain"],
-                "signal_arm": format_signal_label(trial),
-                "ai_is_correct": trial["version"],
-                "user_initial_answer": f"{ans} (conf:{conf}/7)",
-                "user_initial_correct": check_initial_correct(ans, trial["ground_truth"]),
-                "verified_clicked": 0,
-                "final_decision": chosen,
-                "final_correct": score_appropriate_reliance(trial["version"], chosen),
-                "survey_summary": f"trial={idx + 1}; init={chosen}; t_rec={t_rec}s; t_dec={decision_time}s",
-            }
-        )
+        if not trial["is_practice"]:
+            main_num = idx - num_practice + 1
+            log_row_to_google_sheet(
+                {
+                    "participant_id": st.session_state.participant_id,
+                    "record_type": "trial",
+                    "item_id": trial["item_id"],
+                    "domain": trial["domain"],
+                    "signal_arm": format_signal_label(trial),
+                    "ai_is_correct": trial["version"],
+                    "user_initial_answer": f"{ans_letter} (conf:{conf}/7)",
+                    "user_initial_correct": check_initial_correct(ans_letter, trial["ground_truth"]),
+                    "verified_clicked": 0,
+                    "final_decision": chosen,
+                    "final_correct": score_appropriate_reliance(trial["version"], chosen),
+                    "survey_summary": f"trial={main_num}; init={chosen}; t_rec={t_rec}s; t_dec={decision_time}s",
+                }
+            )
 
         if idx + 1 < total:
             st.session_state.trial_idx += 1
@@ -323,13 +364,20 @@ elif st.session_state.stage == "verify_snippet":
     idx = st.session_state.trial_idx
     total = len(st.session_state.trials)
     trial = st.session_state.trials[idx]
+    num_practice = sum(1 for t in st.session_state.trials if t["is_practice"])
+    num_main = total - num_practice
 
-    st.progress((idx + 0.8) / total, text=f"Question {idx + 1} of {total} — Verification")
-    st.markdown(f"**Question:** {trial['question']}")
+    if trial["is_practice"]:
+        st.info(f"**Practice Question {idx + 1} of {num_practice}** — Verification Preview")
+    else:
+        main_num = idx - num_practice + 1
+        st.progress((main_num - 0.2) / num_main, text=f"Question {main_num} of {num_main} — Verification")
+
+    st.markdown(f"**Question:** {trial['prompt']}")
     render_ai_box(trial)
 
     st.success(
-        f"**Verified Reference Snippet:** The ground-truth answer is **{trial['ground_truth']}**."
+        f"**Verified Reference Snippet:** The ground-truth answer is **{trial['ground_truth_full']}**."
     )
     st.write(
         "Now that you have checked the reference snippet, what is your final decision on the AI answer?"
@@ -344,30 +392,32 @@ elif st.session_state.stage == "verify_snippet":
 
     if final_choice:
         verify_time = round(time.time() - st.session_state.stage_start, 2)
-        ans = st.session_state.current_recall["user_initial_answer"]
+        ans_letter = st.session_state.current_recall["user_initial_letter"]
         conf = st.session_state.current_recall["initial_confidence"]
         t_rec = st.session_state.current_recall["time_recall_sec"]
         t_dec = st.session_state.decision_time_pre_verify
 
-        log_row_to_google_sheet(
-            {
-                "participant_id": st.session_state.participant_id,
-                "record_type": "trial",
-                "item_id": trial["item_id"],
-                "domain": trial["domain"],
-                "signal_arm": format_signal_label(trial),
-                "ai_is_correct": trial["version"],
-                "user_initial_answer": f"{ans} (conf:{conf}/7)",
-                "user_initial_correct": check_initial_correct(ans, trial["ground_truth"]),
-                "verified_clicked": 1,
-                "final_decision": final_choice,
-                "final_correct": score_appropriate_reliance(trial["version"], "Verify"),
-                "survey_summary": (
-                    f"trial={idx + 1}; init=Verify; t_rec={t_rec}s; "
-                    f"t_dec={t_dec}s; t_ver={verify_time}s"
-                ),
-            }
-        )
+        if not trial["is_practice"]:
+            main_num = idx - num_practice + 1
+            log_row_to_google_sheet(
+                {
+                    "participant_id": st.session_state.participant_id,
+                    "record_type": "trial",
+                    "item_id": trial["item_id"],
+                    "domain": trial["domain"],
+                    "signal_arm": format_signal_label(trial),
+                    "ai_is_correct": trial["version"],
+                    "user_initial_answer": f"{ans_letter} (conf:{conf}/7)",
+                    "user_initial_correct": check_initial_correct(ans_letter, trial["ground_truth"]),
+                    "verified_clicked": 1,
+                    "final_decision": final_choice,
+                    "final_correct": score_appropriate_reliance(trial["version"], "Verify"),
+                    "survey_summary": (
+                        f"trial={main_num}; init=Verify; t_rec={t_rec}s; "
+                        f"t_dec={t_dec}s; t_ver={verify_time}s"
+                    ),
+                }
+            )
 
         if idx + 1 < total:
             st.session_state.trial_idx += 1
@@ -383,27 +433,27 @@ elif st.session_state.stage == "survey":
     st.title("Post-Task Questionnaire")
 
     st.subheader(
-        "1. Experience with the AI Warnings (1 = Strongly Disagree, 7 = Strongly Agree)"
+        "1. Experience with the AI Warnings (1 = Annoying, 7 = Useful)"
     )
-    useful_hedge = st.slider("Generic hedges ('I'm not sure') were useful:", 1, 7, 4)
-    annoy_hedge = st.slider("Generic hedges ('I'm not sure') were annoying:", 1, 7, 4)
-
-    useful_badge = st.slider("Orange 'Low confidence' badges were useful:", 1, 7, 4)
-    annoy_badge = st.slider("Orange 'Low confidence' badges were annoying:", 1, 7, 4)
-
-    useful_caveat = st.slider(
-        "Specific caveats ('Check X; I'm least sure...') were useful:", 1, 7, 4
+    rating_hedge = st.slider(
+        "Generic hedges ('I'm not sure...'):  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
     )
-    annoy_caveat = st.slider(
-        "Specific caveats ('Check X; I'm least sure...') were annoying:", 1, 7, 4
+    rating_badge = st.slider(
+        "Orange 'Low confidence' badges:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
+    )
+    rating_caveat = st.slider(
+        "Specific caveats ('Check X...'):  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
     )
 
     trust_overall = st.slider(
-        "Overall, I could rely on the AI assistant appropriately:", 1, 7, 4
+        "Overall, I could rely on the AI assistant appropriately (1 = Strongly Disagree, 7 = Strongly Agree):",
+        1,
+        7,
+        4,
     )
 
     st.subheader("2. Background Questions")
-    native_lang = st.text_input("Native / first language:", value="Hindi")
+    mother_tongue = st.text_input("Mother tongue:", value="Hindi")
     english_comfort = st.slider(
         "Comfort reading and working in English (1 = Low, 7 = Native/Fluent):", 1, 7, 6
     )
@@ -422,17 +472,14 @@ elif st.session_state.stage == "survey":
             f'"{phrase}"', 0, 100, 50, key=f"rq3_{phrase}"
         )
 
-    if st.button("Submit Final Responses", disabled=not native_lang.strip(), type="primary"):
+    if st.button("Submit Final Responses", disabled=not mother_tongue.strip(), type="primary"):
         survey_payload = {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "useful_hedge": useful_hedge,
-            "annoy_hedge": annoy_hedge,
-            "useful_badge": useful_badge,
-            "annoy_badge": annoy_badge,
-            "useful_caveat": useful_caveat,
-            "annoy_caveat": annoy_caveat,
+            "rating_hedge_annoying_to_useful": rating_hedge,
+            "rating_badge_annoying_to_useful": rating_badge,
+            "rating_caveat_annoying_to_useful": rating_caveat,
             "trust_overall": trust_overall,
-            "native_language": native_lang.strip(),
+            "mother_tongue": mother_tongue.strip(),
             "english_comfort": english_comfort,
             "ai_use_frequency": ai_freq,
             "rq3": rq3_ratings,
