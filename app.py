@@ -528,4 +528,34 @@ elif st.session_state.stage == "survey":
             f'"{phrase}"', 0, 100, 50, key=f"rq3_{phrase}"
         )
 
-    if st.button("Submit Final Responses", disabled=not mother_
+    if st.button("Submit Final Responses", disabled=not mother_tongue.strip(), type="primary"):
+        survey_payload = {
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "rating_hedge_annoying_to_useful": rating_hedge,
+            "rating_badge_annoying_to_useful": rating_badge,
+            "rating_caveat_annoying_to_useful": rating_caveat,
+            "trust_overall": trust_overall,
+            "mother_tongue": mother_tongue.strip(),
+            "ai_use_frequency": ai_freq,
+            "rq3": rq3_ratings,
+        }
+
+        log_row_to_google_sheet(
+            {
+                "participant_id": st.session_state.participant_id,
+                "record_type": "survey",
+                "survey_summary": json.dumps(survey_payload),
+            }
+        )
+
+        st.session_state.stage = "done"
+        st.rerun()
+
+
+# --- STAGE 4: COMPLETION ---
+elif st.session_state.stage == "done":
+    st.title("Study Complete")
+    st.success(
+        "Thank you for participating! Your responses have been recorded automatically. "
+        "You may now close this browser tab."
+    )
