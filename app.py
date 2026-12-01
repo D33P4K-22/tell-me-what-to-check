@@ -432,7 +432,6 @@ elif st.session_state.stage == "verify_snippet":
 elif st.session_state.stage == "survey":
     st.title("Post-Task Questionnaire")
 
-    # Pull actual examples shown to this participant during their quiz
     shown_hedges = [
         t["hedge_line"]
         for t in st.session_state.trials
@@ -459,7 +458,6 @@ elif st.session_state.stage == "survey":
         "1. Experience with the AI Warnings (1 = Annoying, 7 = Useful)"
     )
 
-    # 1. Generic Hedge Visual + Slider
     st.markdown(
         f"""
         <div style="background-color:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-top:8px; margin-bottom:6px;">
@@ -473,7 +471,6 @@ elif st.session_state.stage == "survey":
         "Rate these generic hedges:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
     )
 
-    # 2. Orange Badge Visual + Slider
     st.markdown(
         """
         <div style="background-color:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-top:14px; margin-bottom:6px;">
@@ -489,7 +486,6 @@ elif st.session_state.stage == "survey":
         "Rate this badge indicator:  [1 = Annoying  ↔  7 = Useful]", 1, 7, 4
     )
 
-    # 3. Specific Caveats Visual (Exact caveats from their quiz) + Slider
     caveat_items_html = "".join(
         f"<p style='color:#9a3412; margin:4px 0 0 0; font-weight:600;'>• {c}</p>"
         for c in sample_caveats
@@ -515,7 +511,7 @@ elif st.session_state.stage == "survey":
         4,
     )
 
-   st.subheader("2. Background Questions")
+    st.subheader("2. Background Questions")
     mother_tongue = st.text_input("Mother tongue:", value="Hindi")
     ai_freq = st.selectbox(
         "How often do you use AI tools (like ChatGPT, Gemini, Claude)?",
@@ -532,14 +528,4 @@ elif st.session_state.stage == "survey":
             f'"{phrase}"', 0, 100, 50, key=f"rq3_{phrase}"
         )
 
-    if st.button("Submit Final Responses", disabled=not mother_tongue.strip(), type="primary"):
-        survey_payload = {
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "rating_hedge_annoying_to_useful": rating_hedge,
-            "rating_badge_annoying_to_useful": rating_badge,
-            "rating_caveat_annoying_to_useful": rating_caveat,
-            "trust_overall": trust_overall,
-            "mother_tongue": mother_tongue.strip(),
-            "ai_use_frequency": ai_freq,
-            "rq3": rq3_ratings,
-        }
+    if st.button("Submit Final Responses", disabled=not mother_
