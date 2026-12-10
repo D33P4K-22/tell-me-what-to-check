@@ -3,7 +3,7 @@
 An interactive behavioral experiment web application built with **Streamlit** to investigate how different AI uncertainty and warning cues affect human trust calibration, verification behavior, and reliance on AI-generated answers.
 
 ## Overview
-Users answer 24 general-knowledge questions spanning **Indian History & Civics**, **World Geography**, and **Science & Technology**. On each trial, participants submit an initial answer and confidence rating, view an AI suggestion paired with an experimental warning cue, decide whether to verify the claim, and submit their final decision.
+Users answer 16 general-knowledge questions spanning **Indian History & Civics**, **World Geography**, and **Science & Technology**. On each trial, participants submit an initial answer and confidence rating, view an AI suggestion paired with an experimental warning cue, decide whether to verify the claim, and submit their final decision.
 
 ## Experimental Design
 * **Design:** 2 × 4 within-subjects factorial design
@@ -18,7 +18,7 @@ Users answer 24 general-knowledge questions spanning **Indian History & Civics**
 
 ## Repository Structure
 * `app.py` — Main Streamlit application, trial randomization, UI flow, and automated background telemetry.
-* `stimuli.csv` — 24 calibrated trivia items, domains, ground-truth answers, and AI responses.
+* `stimuli.csv` — 16 calibrated trivia items, domains, ground-truth answers, and AI responses.
 * `requirements.txt` — Python dependencies for Streamlit Community Cloud deployment.
 
 ## Telemetry & Monitoring
